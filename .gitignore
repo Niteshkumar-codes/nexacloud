@@ -1,0 +1,72 @@
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+*.whl
+.Python
+env/
+venv/
+.venv/
+ENV/
+*.egg-link
+
+# ─── Virtual environments ─────────────────────────────────────────────────────
+backend/.venv/
+backend/venv/
+
+# ─── Environment / Secrets ────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ─── Testing ──────────────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+*.log
+
+# ─── Alembic ──────────────────────────────────────────────────────────────────
+backend/alembic/versions/*.pyc
+
+# ─── Node / Frontend ──────────────────────────────────────────────────────────
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.lock
+
+# ─── IDE ──────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.suo
+*.user
+
+# ─── Docker ───────────────────────────────────────────────────────────────────
+*.pid
+
+# ─── OS ───────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ─── Terraform ────────────────────────────────────────────────────────────────
+infrastructure/.terraform/
+infrastructure/*.tfstate
+infrastructure/*.tfstate.backup
+infrastructure/*.tfvars
+!infrastructure/*.tfvars.example
+
+# ─── ChromaDB ─────────────────────────────────────────────────────────────────
+chroma_db/
+*.chroma
+
+# ─── Misc ─────────────────────────────────────────────────────────────────────
+*.bak
+*.tmp

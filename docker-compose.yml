@@ -1,0 +1,63 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# NexaCloud — Docker Compose (Development)
+# Phase 0: PostgreSQL + Redis only (backend runs locally without Docker)
+# Phase 8+: Full stack including backend, frontend, workers
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexacloud_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexacloud}
+      POSTGRES_USER: ${POSTGRES_USER:-nexacloud_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexacloud_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ───────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: nexacloud_redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Prometheus (Phase 6+) ───────────────────────────────────────────────────
+  # prometheus:
+  #   image: prom/prometheus:latest
+  #   container_name: nexacloud_prometheus
+  #   ports:
+  #     - "9090:9090"
+  #   volumes:
+  #     - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+
+  # ── Grafana (Phase 6+) ──────────────────────────────────────────────────────
+  # grafana:
+  #   image: grafana/grafana:latest
+  #   container_name: nexacloud_grafana
+  #   ports:
+  #     - "3001:3000"
+  #   environment:
+  #     GF_SECURITY_ADMIN_PASSWORD: admin
+
+volumes:
+  postgres_data:
+  redis_data:
