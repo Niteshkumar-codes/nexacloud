@@ -139,22 +139,6 @@ Expected response:
 
 ---
 
-## 📋 Development Phases
-
-| Phase | Topic | Status |
-|-------|-------|--------|
-| 0 | Repository setup, FastAPI scaffold, health endpoint | ✅ Done |
-| 1 | Auth, RBAC, PostgreSQL, Alembic | ⏳ Pending |
-| 2 | Log ingestion API, validation, API-key auth | ⏳ Pending |
-| 3 | Redis Streams, background workers, incident detection | ⏳ Pending |
-| 4 | Incident lifecycle and alert management | ⏳ Pending |
-| 5 | React dashboard and WebSocket updates | ⏳ Pending |
-| 6 | Prometheus, Grafana and monitoring | ⏳ Pending |
-| 7 | Gemini AI, RAG and root-cause analysis | ⏳ Pending |
-| 8 | Docker and AWS integration | ⏳ Pending |
-| 9 | GitHub Actions, Terraform and CI/CD | ⏳ Pending |
-| 10 | Security, testing, docs and release | ⏳ Pending |
-
 ---
 
 ## 🔗 API Documentation
