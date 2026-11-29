@@ -154,16 +154,14 @@ After starting the backend, visit:
 ## 📄 Documentation
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Project Progress](docs/PROJECT_PROGRESS.md)
 - [Technical Decisions](docs/DECISIONS.md)
-- [Learning Notes](docs/LEARNING_NOTES.md)
 
 ---
 
 ## 👨‍💻 Author
 
-**Nitesh Kumar** — B.Tech CSE 2027<br>
-Built as a full-stack portfolio project demonstrating Python backend engineering, cloud operations, and AI integration.
+**Nitesh Kumar**<br>
+Full-stack portfolio project demonstrating Python backend engineering, cloud operations, and AI integration.
 
 
 ---

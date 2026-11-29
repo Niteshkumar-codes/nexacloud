@@ -1,7 +1,5 @@
 # NexaCloud — Architecture Document
 
-> Last updated: Phase 0 — Foundation Setup
-
 ---
 
 ## System Architecture
@@ -70,7 +68,7 @@ NexaCloud follows a **modular monolith** pattern that evolves into independently
 
 ---
 
-## Data Flow — Log Ingestion (Phase 2+)
+## Data Flow — Log Ingestion
 
 ```
 Client App
@@ -103,7 +101,7 @@ FastAPI (validate schema + API key)
 
 ---
 
-## Database Schema Overview (Phase 1+)
+## Database Schema Overview
 
 ```sql
 users           → id, email, password_hash, role, api_key, created_at

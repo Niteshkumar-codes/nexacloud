@@ -49,7 +49,7 @@ Each entry records: **What** was decided, **Why**, and **What alternatives were 
 - Free and open source, runs everywhere
 
 **Alternatives considered**:
-- MongoDB — no ACID for incident state; already in my skill set (less learning value)
+- MongoDB — no ACID for incident state; not suitable for relational incident data
 - SQLite — not suitable for concurrent async workers
 
 ---
@@ -101,7 +101,7 @@ Each entry records: **What** was decided, **Why**, and **What alternatives were 
 - Vite: fastest dev server, modern ESM-first bundling
 - Tailwind: utility-first, rapid UI development
 - Recharts: React-native charting library for metrics
-- Already in my skill set — reduces learning curve for frontend
+- Strong ecosystem alignment with TypeScript and component-based UI development
 
 ---
 

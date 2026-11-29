@@ -70,3 +70,7 @@ chroma_db/
 # ─── Misc ─────────────────────────────────────────────────────────────────────
 *.bak
 *.tmp
+
+# ─── Internal Development Docs (not for public repo) ─────────────────────────
+docs/LEARNING_NOTES.md
+docs/PROJECT_PROGRESS.md
