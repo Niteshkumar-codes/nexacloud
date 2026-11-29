@@ -1,24 +1,33 @@
 """
 NexaCloud Backend — Application entry point.
-FastAPI app factory with middleware, routers and startup events.
+FastAPI app factory with middleware, routers, Prometheus metrics and startup events.
 """
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.api.v1.router import api_router
+from app.core.database import engine
+import app.models  # noqa: F401 — registers all ORM models with Base.metadata
 
 
 # ── Lifespan (startup / shutdown hooks) ───────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Runs once on startup and once on shutdown."""
-    # Phase 1+ will initialise DB pool, Redis connection etc. here.
-    print(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting up…")
+    import logging
+    logging.basicConfig(
+        level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    logger = logging.getLogger("nexacloud")
+    logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting — env={settings.APP_ENV}")
     yield
-    print(f"👋 {settings.APP_NAME} shutting down…")
+    logger.info(f"👋 {settings.APP_NAME} shutting down")
+    await engine.dispose()
 
 
 # ── App factory ───────────────────────────────────────────────────────────────
@@ -44,6 +53,9 @@ def create_app() -> FastAPI:
 
     # ── Routers ───────────────────────────────────────────────────────────────
     app.include_router(api_router, prefix=settings.API_PREFIX)
+
+    # ── Prometheus metrics ────────────────────────────────────────────────────
+    Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
     return app
 

@@ -1,1 +1,2 @@
-"""schemas package — Pydantic request/response schemas (Phase 1+)"""
+"""Re-export all schemas."""
+from app.schemas.schemas import *  # noqa: F401, F403
