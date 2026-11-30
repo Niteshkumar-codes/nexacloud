@@ -1,5 +1,5 @@
 """
-Incident management endpoints.
+Incident management endpoints — CRUD and AI root-cause analysis.
 """
 import uuid
 

@@ -83,4 +83,31 @@ export const incidentApi = {
   get: (id: string) => api.get(`/incidents/${id}`),
   update: (id: string, data: { status?: string; severity?: string; description?: string }) =>
     api.patch(`/incidents/${id}`, data),
+  analyze: (id: string) =>
+    api.post<AIAnalysis>(`/incidents/${id}/analyze`),
+}
+
+export const knowledgeApi = {
+  status: () => api.get('/knowledge/status'),
+  ingestText: (text: string, source: string) =>
+    api.post('/knowledge/ingest', { text, source }),
+  query: (query: string, top_k = 5) =>
+    api.post('/knowledge/query', { query, top_k }),
+}
+
+export interface AIAnalysis {
+  incident_summary: string
+  probable_root_causes: Array<{
+    hypothesis: string
+    confidence: 'high' | 'medium' | 'low'
+    supporting_evidence: string[]
+  }>
+  supporting_evidence: string[]
+  confidence: 'high' | 'medium' | 'low'
+  suggested_remediation: string[]
+  investigation_steps: string[]
+  limitations: string[]
+  analyzed_at: string
+  model_used: string
+  log_count_analyzed: number
 }

@@ -11,6 +11,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.core.config import settings
 from app.api.v1.router import api_router
 from app.core.database import engine
+from app.core.redis_client import close_redis_pool, ping_redis
 import app.models  # noqa: F401 — registers all ORM models with Base.metadata
 
 
@@ -25,8 +26,17 @@ async def lifespan(app: FastAPI):
     )
     logger = logging.getLogger("nexacloud")
     logger.info(f"🚀 {settings.APP_NAME} v{settings.APP_VERSION} starting — env={settings.APP_ENV}")
+
+    redis_ok = await ping_redis()
+    if redis_ok:
+        logger.info("Redis connection: OK")
+    else:
+        logger.warning("Redis unavailable — stream publishing disabled (DB-only mode)")
+
     yield
+
     logger.info(f"👋 {settings.APP_NAME} shutting down")
+    await close_redis_pool()
     await engine.dispose()
 
 

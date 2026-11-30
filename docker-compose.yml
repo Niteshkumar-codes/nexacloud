@@ -1,7 +1,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# NexaCloud — Docker Compose (Development)
-# Phase 0: PostgreSQL + Redis only (backend runs locally without Docker)
-# Phase 8+: Full stack including backend, frontend, workers
+# NexaCloud — Docker Compose (Full Stack)
+# Services: PostgreSQL · Redis · FastAPI backend · React frontend
+#           Background worker · Prometheus · Grafana
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
@@ -20,16 +20,20 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexacloud_user}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nexacloud_user} -d ${POSTGRES_DB:-nexacloud}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
+    networks:
+      - nexacloud_net
 
   # ── Redis ───────────────────────────────────────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: nexacloud_redis
     restart: unless-stopped
+    command: redis-server --save 60 1 --loglevel warning
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -39,25 +43,122 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 5s
+    networks:
+      - nexacloud_net
 
-  # ── Prometheus (Phase 6+) ───────────────────────────────────────────────────
-  # prometheus:
-  #   image: prom/prometheus:latest
-  #   container_name: nexacloud_prometheus
-  #   ports:
-  #     - "9090:9090"
-  #   volumes:
-  #     - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nexacloud_backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexacloud_user}:${POSTGRES_PASSWORD:-change_me_strong_password}@postgres:5432/${POSTGRES_DB:-nexacloud}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - nexacloud_net
+    volumes:
+      - kb_data:/app/data/chromadb
 
-  # ── Grafana (Phase 6+) ──────────────────────────────────────────────────────
-  # grafana:
-  #   image: grafana/grafana:latest
-  #   container_name: nexacloud_grafana
-  #   ports:
-  #     - "3001:3000"
-  #   environment:
-  #     GF_SECURITY_ADMIN_PASSWORD: admin
+  # ── Log Stream Worker ───────────────────────────────────────────────────────
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nexacloud_worker
+    restart: unless-stopped
+    command: python -m app.workers.log_processor
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-nexacloud_user}:${POSTGRES_PASSWORD:-change_me_strong_password}@postgres:5432/${POSTGRES_DB:-nexacloud}
+      REDIS_URL: redis://redis:6379
+      LOG_WORKER_ID: worker-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - nexacloud_net
+
+  # ── React Frontend ──────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nexacloud_frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      - backend
+    networks:
+      - nexacloud_net
+
+  # ── Prometheus ──────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: nexacloud_prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend
+    networks:
+      - nexacloud_net
+
+  # ── Grafana ─────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:latest
+    container_name: nexacloud_grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - nexacloud_net
+
+networks:
+  nexacloud_net:
+    driver: bridge
 
 volumes:
   postgres_data:
   redis_data:
+  prometheus_data:
+  grafana_data:
+  kb_data:
