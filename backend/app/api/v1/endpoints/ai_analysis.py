@@ -9,10 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.analysis_service import AIAnalysisResult, GeminiAnalysisService
 from app.ai.knowledge_base import knowledge_base
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.dependencies import CurrentUser, require_incident_access
+from app.core.rate_limit import rate_limit
+from app.models.models import OrgRole
 
-# This router is imported and mounted in incidents.py
 analyze_router = APIRouter()
+_ai_rate_limit = rate_limit("ai", settings.RATE_LIMIT_AI_PER_MINUTE, 60)
 
 
 @analyze_router.post(
@@ -25,31 +29,30 @@ analyze_router = APIRouter()
         "Analysis is persisted to the incident record. "
         "Requires GEMINI_API_KEY to be set in environment."
     ),
+    dependencies=[Depends(_ai_rate_limit)],
 )
 async def analyze_incident(
     incident_id: uuid.UUID,
+    current_user: CurrentUser,
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Run AI root-cause analysis.
-
-    - Loads incident and log evidence from PostgreSQL.
-    - Retrieves relevant troubleshooting docs from the knowledge base.
-    - Sends context to Gemini for structured analysis.
-    - Stores and returns the validated analysis.
+    Run AI root-cause analysis (JWT + organization membership + write role required).
     """
+    incident, _ = await require_incident_access(
+        db,
+        incident_id,
+        current_user,
+        allowed_roles=(OrgRole.OWNER, OrgRole.ADMIN, OrgRole.MEMBER),
+    )
+
     # Retrieve RAG context if available
     rag_context: str | None = None
     try:
-        from sqlalchemy import select as _select
-        from app.models.models import Incident as _Incident
-        result = await db.execute(_select(_Incident).where(_Incident.id == incident_id))
-        inc = result.scalar_one_or_none()
-        if inc:
-            query = f"{inc.title} {inc.description or ''}"
-            chunks = knowledge_base.retrieve(query, top_k=4)
-            if chunks:
-                rag_context = knowledge_base.format_context(chunks)
+        query = f"{incident.title} {incident.description or ''}"
+        chunks = knowledge_base.retrieve(query, top_k=4)
+        if chunks:
+            rag_context = knowledge_base.format_context(chunks)
     except Exception:
         pass  # RAG failure must not block AI analysis
 

@@ -2,18 +2,19 @@
 Health check endpoints.
 
 GET /api/v1/health        — liveness probe (is the process alive?)
-GET /api/v1/health/ready  — readiness probe (can it serve traffic?)
-
-Kubernetes / Docker and load balancers use these two patterns.
-In Phase 0, both return simple OK because we have no DB or Redis yet.
+GET /api/v1/health/ready  — readiness probe (checks database and Redis)
 """
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.redis_client import ping_redis
 
 router = APIRouter()
 
@@ -58,16 +59,29 @@ async def health_check() -> HealthResponse:
     "/health/ready",
     response_model=ReadinessResponse,
     summary="Readiness Probe",
-    description=(
-        "Returns 200 when the application is ready to serve traffic. "
-        "In later phases this will check DB, Redis and other dependencies."
-    ),
+    description="Checks PostgreSQL connectivity and Redis availability.",
 )
-async def readiness_check() -> ReadinessResponse:
-    # Phase 1+ will add real dependency checks (DB ping, Redis ping, etc.)
+async def readiness_check(db: AsyncSession = Depends(get_db)) -> ReadinessResponse:
+    db_ok = False
+    try:
+        await db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    redis_ok = await ping_redis()
+
     checks = {
         "api": "ok",
-        # "database": "pending",   # added in Phase 1
-        # "redis":    "pending",   # added in Phase 3
+        "database": "ok" if db_ok else "unavailable",
+        "redis": "ok" if redis_ok else "unavailable",
     }
-    return ReadinessResponse(status="ready", checks=checks)
+
+    if not db_ok:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"status": "not_ready", "checks": checks},
+        )
+
+    overall = "ready" if redis_ok else "degraded"
+    return ReadinessResponse(status=overall, checks=checks)

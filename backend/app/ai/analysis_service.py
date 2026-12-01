@@ -12,6 +12,7 @@ Design decisions:
 - Analysis is stored in the incident's ai_analysis_json column.
 - The AI is never allowed to execute infrastructure commands.
 """
+import asyncio
 import json
 import logging
 import uuid
@@ -197,13 +198,14 @@ Respond ONLY with valid JSON matching this exact schema:
   "limitations": ["what could not be determined and why", ...]
 }}"""
 
-        # 7. Call Gemini
+        # 7. Call Gemini (run sync SDK call in a worker thread to keep loop non-blocking)
         try:
             import google.generativeai as genai
             genai.configure(api_key=settings.GEMINI_API_KEY)
             model = genai.GenerativeModel(settings.GEMINI_MODEL)
 
-            response = model.generate_content(
+            response = await asyncio.to_thread(
+                model.generate_content,
                 prompt,
                 generation_config=genai.GenerationConfig(
                     temperature=0.1,
@@ -222,8 +224,8 @@ Respond ONLY with valid JSON matching this exact schema:
             parsed = json.loads(raw_text)
 
         except Exception as exc:
-            logger.error("Gemini API call failed: %s", exc, exc_info=True)
-            # Return structured error response — do not raise
+            logger.error("Gemini API call failed: %s", type(exc).__name__, exc_info=True)
+            # Return structured error response — do not raise or leak raw SDK error details
             analysis = AIAnalysisResult(
                 incident_summary=f"AI analysis failed: {type(exc).__name__}",
                 probable_root_causes=[],
@@ -231,7 +233,7 @@ Respond ONLY with valid JSON matching this exact schema:
                 confidence="low",
                 suggested_remediation=["Retry AI analysis once rate limits reset."],
                 investigation_steps=["Review logs manually."],
-                limitations=[f"Gemini API error: {exc}"],
+                limitations=[f"Gemini API error: {type(exc).__name__}"],
                 analyzed_at=datetime.now(timezone.utc).isoformat(),
                 model_used=settings.GEMINI_MODEL,
                 log_count_analyzed=len(log_events),

@@ -1,10 +1,11 @@
 """
 Pydantic schemas for authentication and user management.
 """
+import json
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, computed_field, field_validator
 
 
 # ── Registration ──────────────────────────────────────────────────────────────
@@ -12,7 +13,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 class UserRegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(..., min_length=2, max_length=200)
-    password: str = Field(..., min_length=8, max_length=128)
+    password: str = Field(..., min_length=8, max_length=72)
 
     @field_validator("password")
     @classmethod
@@ -160,12 +161,23 @@ class IncidentResponse(BaseModel):
     severity: str
     status: str
     fingerprint: str | None
+    ai_analysis_json: str | None = Field(default=None, exclude=True)
     assigned_to_id: uuid.UUID | None
     detected_at: datetime
     acknowledged_at: datetime | None
     resolved_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def ai_analysis(self) -> dict | None:
+        if not self.ai_analysis_json:
+            return None
+        try:
+            return json.loads(self.ai_analysis_json)
+        except (TypeError, ValueError):
+            return None
 
     model_config = {"from_attributes": True}
 

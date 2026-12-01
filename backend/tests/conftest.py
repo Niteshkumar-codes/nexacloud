@@ -7,7 +7,15 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.database import Base, get_db
+from app.core.rate_limit import reset_in_memory_rate_limits
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    reset_in_memory_rate_limits()
+    yield
+    reset_in_memory_rate_limits()
 
 
 # ── In-memory async SQLite engine for tests ───────────────────────────────────

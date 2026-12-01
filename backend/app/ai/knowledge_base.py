@@ -63,10 +63,12 @@ def chunk_text(text: str, source: str, doc_id: str) -> list[DocumentChunk]:
     idx = 0
     while start < len(text):
         end = start + CHUNK_SIZE
-        chunk_text = text[start:end]
-        if chunk_text.strip():
-            chunks.append(DocumentChunk(chunk_text, source, idx, doc_id))
+        chunk = text[start:end]
+        if chunk.strip():
+            chunks.append(DocumentChunk(chunk, source, idx, doc_id))
             idx += 1
+        if end >= len(text):
+            break
         start = end - CHUNK_OVERLAP
     return chunks
 
@@ -112,8 +114,9 @@ class ChromaBackend:
         try:
             import chromadb
             from chromadb.config import Settings as ChromaSettings
+            from app.core.config import settings
 
-            persist_dir = os.environ.get("CHROMADB_PERSIST_DIR", "./data/chromadb")
+            persist_dir = os.environ.get("CHROMADB_PERSIST_DIR", settings.CHROMADB_PERSIST_DIR)
             os.makedirs(persist_dir, exist_ok=True)
 
             self._client = chromadb.PersistentClient(
@@ -121,7 +124,7 @@ class ChromaBackend:
                 settings=ChromaSettings(anonymized_telemetry=False),
             )
             self._collection = self._client.get_or_create_collection(
-                name=self.COLLECTION_NAME,
+                name=settings.CHROMADB_COLLECTION or self.COLLECTION_NAME,
                 metadata={"hnsw:space": "cosine"},
             )
             logger.info("ChromaDB backend initialized at %s", persist_dir)
@@ -145,9 +148,12 @@ class ChromaBackend:
 
     def query(self, query_text: str, top_k: int = TOP_K) -> list[RetrievedChunk]:
         self._init()
+        total = self._collection.count()
+        if total == 0:
+            return []
         results = self._collection.query(
             query_texts=[query_text],
-            n_results=min(top_k, self._collection.count()),
+            n_results=min(top_k, total),
         )
         retrieved = []
         if not results["documents"] or not results["documents"][0]:

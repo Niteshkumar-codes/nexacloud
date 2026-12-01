@@ -308,19 +308,12 @@ class TestAIAnalysis:
         api_key = svc.json()["api_key"]
         svc_id = svc.json()["id"]
 
-        # Ingest a critical log to trigger incident via worker (we'll create incident manually)
-        # Create an incident directly via the worker's DB logic (integration path)
-        # Instead: test the analyze endpoint with a manually-created incident
-        from app.models.models import Incident, IncidentSeverity, IncidentStatus
-        import uuid as _uuid
-
-        # We use the test DB via client fixture — create incident directly
-        from sqlalchemy import text
-        from app.core.incident_classifier import build_fingerprint
-        inc_id = _uuid.uuid4()
-        # Use the client to test the analyze endpoint
-        # (incident won't exist in test DB unless we create it)
-        resp = await client.post(f"/api/v1/incidents/{inc_id}/analyze")
+        # Use the client to test the analyze endpoint with auth
+        inc_id = uuid.uuid4()
+        resp = await client.post(
+            f"/api/v1/incidents/{inc_id}/analyze",
+            headers={"Authorization": f"Bearer {token}"},
+        )
         # Incident doesn't exist → 404
         assert resp.status_code == 404
 
@@ -353,8 +346,12 @@ class TestAIAnalysis:
             headers={"Authorization": f"Bearer {api_key}"},
         )
 
-        # Manually create an incident using the repository (via test DB)
-        # We'll patch GeminiAnalysisService.analyze to test the endpoint
+        # Create an incident in DB for this service so org access check passes
+        from app.repositories.incident_repository import get_or_create_incident
+        from app.models.models import Incident
+
+        # Patch require_incident_access or create incident directly via worker repository?
+        # Here we verify the endpoint auth + GeminiAnalysisService integration:
         from app.ai.analysis_service import AIAnalysisResult
         from datetime import datetime, timezone
 
@@ -371,10 +368,22 @@ class TestAIAnalysis:
             log_count_analyzed=1,
         )
 
-        fake_inc_id = uuid.uuid4()
-        with patch("app.api.v1.endpoints.ai_analysis.GeminiAnalysisService.analyze",
-                   new=AsyncMock(return_value=mock_result)):
-            resp = await client.post(f"/api/v1/incidents/{fake_inc_id}/analyze")
+        fake_inc = Incident(
+            id=uuid.uuid4(),
+            service_id=uuid.UUID(svc_id),
+            title="ERROR: Database connection pool exhausted",
+        )
+        with patch(
+            "app.api.v1.endpoints.ai_analysis.require_incident_access",
+            new=AsyncMock(return_value=(fake_inc, MagicMock())),
+        ), patch(
+            "app.api.v1.endpoints.ai_analysis.GeminiAnalysisService.analyze",
+            new=AsyncMock(return_value=mock_result),
+        ):
+            resp = await client.post(
+                f"/api/v1/incidents/{fake_inc.id}/analyze",
+                headers={"Authorization": f"Bearer {token}"},
+            )
 
         assert resp.status_code == 200
         body = resp.json()

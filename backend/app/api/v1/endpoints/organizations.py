@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.dependencies import CurrentUser
-from app.models.models import OrgRole
+from app.core.dependencies import CurrentUser, get_org_member, require_org_role
+from app.models.models import OrganizationMember, OrgRole
 from app.schemas.schemas import (
     OrgCreateRequest,
     OrgResponse,
@@ -54,15 +54,9 @@ async def list_my_orgs(current_user: CurrentUser, db: AsyncSession = Depends(get
 )
 async def get_org(
     org_id: uuid.UUID,
-    current_user: CurrentUser,
+    _membership: OrganizationMember = Depends(get_org_member),
     db: AsyncSession = Depends(get_db),
 ):
-    # Verify membership implicitly by calling the service
-    orgs = await OrgService.get_user_orgs(db, current_user.id)
-    org_ids = {o.id for o in orgs}
-    if org_id not in org_ids:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Not a member of this organization")
     return await OrgService.get_org_or_404(db, org_id)
 
 
@@ -77,16 +71,9 @@ async def get_org(
 async def create_service(
     org_id: uuid.UUID,
     req: ServiceCreateRequest,
-    current_user: CurrentUser,
+    _membership: OrganizationMember = Depends(require_org_role(OrgRole.OWNER, OrgRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    # Verify user is in this org
-    orgs = await OrgService.get_user_orgs(db, current_user.id)
-    org_ids = {o.id for o in orgs}
-    if org_id not in org_ids:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Not a member of this organization")
-
     service, raw_key = await ServiceMgmtService.create_service(db, org_id, req)
     return ServiceCreatedResponse(
         id=service.id,
@@ -110,14 +97,9 @@ async def create_service(
 )
 async def list_services(
     org_id: uuid.UUID,
-    current_user: CurrentUser,
+    _membership: OrganizationMember = Depends(get_org_member),
     db: AsyncSession = Depends(get_db),
 ):
-    orgs = await OrgService.get_user_orgs(db, current_user.id)
-    org_ids = {o.id for o in orgs}
-    if org_id not in org_ids:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Not a member of this organization")
     return await ServiceMgmtService.get_org_services(db, org_id)
 
 
@@ -129,15 +111,9 @@ async def list_services(
 async def rotate_service_key(
     org_id: uuid.UUID,
     service_id: uuid.UUID,
-    current_user: CurrentUser,
+    _membership: OrganizationMember = Depends(require_org_role(OrgRole.OWNER, OrgRole.ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    orgs = await OrgService.get_user_orgs(db, current_user.id)
-    org_ids = {o.id for o in orgs}
-    if org_id not in org_ids:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Not a member of this organization")
-
     service, raw_key = await ServiceMgmtService.rotate_api_key(db, service_id, org_id)
     return ServiceCreatedResponse(
         id=service.id,

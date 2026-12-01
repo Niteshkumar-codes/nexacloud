@@ -1,24 +1,31 @@
 """
 Auth service — register, login, refresh, logout.
 """
-import uuid
 from datetime import datetime, timezone
+import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from jose import JWTError
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.redis_client import get_redis_pool
 from app.core.security import (
     create_access_token,
     create_refresh_token,
+    decode_access_token,
     hash_password,
-    hash_api_key,
+    hash_token,
     verify_password,
 )
-from app.models.models import Organization, OrganizationMember, OrgRole, RefreshToken, User, UserRole
+from app.models.models import (
+    RefreshToken,
+    RevokedToken,
+    User,
+    UserRole,
+)
 from app.schemas.schemas import (
-    OrgCreateRequest,
     TokenResponse,
     UserRegisterRequest,
 )
@@ -84,12 +91,28 @@ class AuthService:
 
     @staticmethod
     async def refresh(db: AsyncSession, raw_refresh_token: str) -> TokenResponse:
-        token_hash = hash_api_key(raw_refresh_token)  # sha256 reused
+        token_hash = hash_token(raw_refresh_token)
         result = await db.execute(
             select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         )
         stored = result.scalar_one_or_none()
-        if stored is None or stored.revoked:
+        if stored is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked refresh token",
+            )
+        if stored.revoked:
+            # Refresh token reuse detected — revoke all active refresh tokens and commit
+            # before raising HTTPException (otherwise get_db() rolls back the revocation).
+            await db.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.user_id == stored.user_id,
+                    RefreshToken.revoked == False,
+                )
+                .values(revoked=True)
+            )
+            await db.commit()
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or revoked refresh token",
@@ -104,7 +127,12 @@ class AuthService:
         stored.revoked = True
 
         result2 = await db.execute(select(User).where(User.id == stored.user_id))
-        user = result2.scalar_one()
+        user = result2.scalar_one_or_none()
+        if user is None or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is disabled",
+            )
 
         access_token = create_access_token(user.id, user.email, user.system_role.value)
         raw_new, new_hash, new_expires = create_refresh_token()
@@ -122,11 +150,49 @@ class AuthService:
         )
 
     @staticmethod
-    async def logout(db: AsyncSession, raw_refresh_token: str) -> None:
-        token_hash = hash_api_key(raw_refresh_token)
+    async def logout(
+        db: AsyncSession,
+        raw_refresh_token: str,
+        raw_access_token: str | None = None,
+    ) -> None:
+        token_hash = hash_token(raw_refresh_token)
         result = await db.execute(
             select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         )
         stored = result.scalar_one_or_none()
         if stored:
             stored.revoked = True
+
+        if raw_access_token:
+            try:
+                payload = decode_access_token(raw_access_token)
+                jti = payload.get("jti")
+                sub = payload.get("sub")
+                exp = payload.get("exp")
+                if jti and sub and exp:
+                    exp_dt = datetime.fromtimestamp(float(exp), tz=timezone.utc)
+                    ttl = max(1, int((exp_dt - datetime.now(timezone.utc)).total_seconds()))
+                    existing = await db.execute(
+                        select(RevokedToken.id).where(RevokedToken.jti == jti)
+                    )
+                    if existing.scalar_one_or_none() is None:
+                        db.add(RevokedToken(
+                            jti=jti,
+                            user_id=uuid.UUID(sub),
+                            expires_at=exp_dt,
+                        ))
+                    try:
+                        from app.core.redis_client import (
+                            is_redis_circuit_open,
+                            mark_redis_down,
+                            mark_redis_up,
+                        )
+                        if not is_redis_circuit_open():
+                            r = get_redis_pool()
+                            await r.setex(f"revoked:jti:{jti}", ttl, "1")
+                            mark_redis_up()
+                    except Exception:
+                        from app.core.redis_client import mark_redis_down
+                        mark_redis_down()
+            except (JWTError, ValueError):
+                pass
