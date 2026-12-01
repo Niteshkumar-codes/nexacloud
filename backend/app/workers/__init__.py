@@ -1,1 +1,1 @@
-"""workers package — Redis Stream consumers (Phase 3+)"""
+"""workers package — Redis Stream consumers and outbox relay."""

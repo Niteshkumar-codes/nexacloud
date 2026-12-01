@@ -64,8 +64,14 @@ function EvidenceList({ items }: { items: string[] }) {
   )
 }
 
-export function AIAnalysisPanel({ incidentId }: { incidentId: string }) {
-  const [analysis, setAnalysis] = useState<AIAnalysis | null>(null)
+export function AIAnalysisPanel({
+  incidentId,
+  initialAnalysis = null,
+}: {
+  incidentId: string
+  initialAnalysis?: AIAnalysis | null
+}) {
+  const [analysis, setAnalysis] = useState<AIAnalysis | null>(initialAnalysis)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

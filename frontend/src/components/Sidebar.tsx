@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Server, FileText, AlertTriangle,
-  BarChart2, Settings, LogOut, Zap
+  BarChart2, Settings, LogOut, Zap, X
 } from 'lucide-react'
 import { useAuthStore } from '@/store/authStore'
 import { authApi } from '@/lib/api'
@@ -15,7 +15,13 @@ const nav = [
   { to: '/settings',   label: 'Settings',  icon: Settings },
 ]
 
-export function Sidebar() {
+export function Sidebar({
+  mobileOpen = false,
+  onClose,
+}: {
+  mobileOpen?: boolean
+  onClose?: () => void
+}) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout, refreshToken } = useAuthStore()
@@ -25,15 +31,27 @@ export function Sidebar() {
       try { await authApi.logout(refreshToken) } catch {}
     }
     logout()
+    onClose?.()
     navigate('/login')
   }
 
-  return (
+  const sidebarContent = (
     <aside className="w-60 min-h-screen bg-surface-card border-r border-surface-border flex flex-col">
       {/* Logo */}
-      <div className="flex items-center gap-2 px-6 py-5 border-b border-surface-border">
-        <Zap className="text-brand-500" size={22} />
-        <span className="font-bold text-lg tracking-tight text-white">NexaCloud</span>
+      <div className="flex items-center justify-between px-6 py-5 border-b border-surface-border">
+        <div className="flex items-center gap-2">
+          <Zap className="text-brand-500" size={22} />
+          <span className="font-bold text-lg tracking-tight text-white">NexaCloud</span>
+        </div>
+        {onClose && (
+          <button
+            onClick={onClose}
+            aria-label="Close navigation menu"
+            className="md:hidden p-1 rounded text-slate-400 hover:text-white"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
       {/* Nav */}
@@ -44,6 +62,7 @@ export function Sidebar() {
             <Link
               key={to}
               to={to}
+              onClick={onClose}
               className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors
                 ${active
                   ? 'bg-brand-600/20 text-brand-400 border border-brand-500/30'
@@ -76,5 +95,17 @@ export function Sidebar() {
         </button>
       </div>
     </aside>
+  )
+
+  return (
+    <>
+      <div className="hidden md:flex">{sidebarContent}</div>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div className="fixed inset-0 bg-black/60" onClick={onClose} />
+          <div className="relative z-10 flex">{sidebarContent}</div>
+        </div>
+      )}
+    </>
   )
 }

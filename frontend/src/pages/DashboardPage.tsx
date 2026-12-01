@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { orgApi } from '@/lib/api'
 import { Server, Activity, AlertTriangle, FileText, TrendingUp } from 'lucide-react'
 
@@ -55,34 +56,44 @@ export function DashboardPage() {
   const [orgs, setOrgs] = useState<Org[]>([])
   const [services, setServices] = useState<Service[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    let active = true
     const load = async () => {
       try {
         const { data: orgList } = await orgApi.list()
+        if (!active) return
         setOrgs(orgList)
         if (orgList.length > 0) {
           const { data: svcList } = await orgApi.listServices(orgList[0].id)
-          setServices(svcList)
+          if (active) setServices(svcList)
         }
+      } catch {
+        if (active) setError('Failed to load overview data')
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
     load()
+    return () => { active = false }
   }, [])
 
   const healthy = services.filter((s) => s.status === 'healthy').length
   const down = services.filter((s) => s.status === 'down').length
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-8">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-white">Overview</h1>
         <p className="text-sm text-slate-400 mt-1">
           {orgs.length > 0 ? orgs[0].name : 'No organization yet'}
         </p>
       </div>
+
+      {error && (
+        <div className="card border-red-800 bg-red-900/10 text-red-300 text-sm mb-6">{error}</div>
+      )}
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
@@ -104,7 +115,7 @@ export function DashboardPage() {
             <FileText size={32} className="mx-auto text-slate-600 mb-3" />
             <p className="text-slate-400 text-sm">No services registered yet.</p>
             <p className="text-slate-500 text-xs mt-1">
-              Go to <span className="text-brand-400">Services</span> to add your first service.
+              Go to <Link to="/services" className="text-brand-400 hover:underline">Services</Link> to create an organization and register your first service.
             </p>
           </div>
         ) : (

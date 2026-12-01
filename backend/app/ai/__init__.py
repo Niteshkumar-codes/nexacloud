@@ -1,1 +1,1 @@
-"""ai package — Gemini + ChromaDB + LangGraph integrations (Phase 7+)"""
+"""ai package — Gemini AI and RAG knowledge base integrations."""

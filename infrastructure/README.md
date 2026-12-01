@@ -1,24 +1,14 @@
 # Infrastructure Directory
 
-This directory contains all infrastructure-as-code for NexaCloud.
+This directory contains observability and deployment configuration for NexaCloud.
 
-## Structure (Phase 8+)
+## Structure
 
 ```
 infrastructure/
-├── terraform/          # Terraform modules for AWS
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   └── modules/
-│       ├── ec2/
-│       ├── rds/
-│       ├── s3/
-│       └── iam/
 ├── prometheus/
-│   └── prometheus.yml  # Prometheus scrape config
+│   └── prometheus.yml      # Prometheus scrape config
 └── grafana/
-    └── dashboards/     # Grafana dashboard JSON exports
+    ├── provisioning/       # Datasource and dashboard provisioning
+    └── dashboards/         # Grafana dashboard JSON definitions
 ```
-
-Terraform and observability configs will be added in Phases 6, 8, and 9.

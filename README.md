@@ -80,8 +80,8 @@ nexacloud/
 │   ├── tests/              # Pytest test suite
 │   └── requirements.txt
 ├── frontend/               # React + Vite dashboard
-├── infrastructure/         # Terraform + Docker
-├── docs/                   # Architecture and progress docs
+├── infrastructure/         # Docker, Prometheus & Grafana configs
+├── docs/                   # Architecture and design docs
 ├── scripts/                # Utility scripts
 ├── .github/workflows/      # GitHub Actions CI/CD
 ├── docker-compose.yml
@@ -125,7 +125,7 @@ uvicorn app.main:app --reload --port 8000
 ### Verify Health Endpoint
 
 ```bash
-curl http://localhost:8000/health
+curl http://localhost:8000/api/v1/health
 ```
 
 Expected response:

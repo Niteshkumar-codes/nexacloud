@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { incidentApi, orgApi } from '@/lib/api'
+import { incidentApi, orgApi, type AIAnalysis } from '@/lib/api'
 import { CheckCircle, Brain, X, Clock, AlertTriangle, Shield } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { AIAnalysisPanel } from '@/components/AIAnalysisPanel'
@@ -12,6 +12,7 @@ interface Incident {
   severity: string
   status: string
   fingerprint: string | null
+  ai_analysis?: AIAnalysis | null
   detected_at: string
   acknowledged_at: string | null
   resolved_at: string | null
@@ -198,7 +199,7 @@ function IncidentDetailDrawer({
               <Brain size={12} />
               AI Root-Cause Analysis
             </h3>
-            <AIAnalysisPanel incidentId={localInc.id} />
+            <AIAnalysisPanel incidentId={localInc.id} initialAnalysis={localInc.ai_analysis ?? null} />
           </div>
         </div>
       </div>
@@ -216,23 +217,40 @@ export function IncidentsPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    orgApi.list().then(async ({ data: orgs }) => {
-      if (!orgs.length) return
-      const { data: svcs } = await orgApi.listServices(orgs[0].id)
-      setServices(svcs)
-      if (svcs.length > 0) setSelectedService(svcs[0].id)
-    })
+    let active = true
+    const init = async () => {
+      try {
+        const { data: orgs } = await orgApi.list()
+        if (!active || !orgs.length) return
+        const { data: svcs } = await orgApi.listServices(orgs[0].id)
+        if (!active) return
+        setServices(svcs)
+        if (svcs.length > 0) setSelectedService(svcs[0].id)
+      } catch {
+        if (active) setError('Failed to load services')
+      }
+    }
+    init()
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
     if (!selectedService) return
-    setLoading(true)
-    setError(null)
-    incidentApi
-      .list(selectedService, { status: statusFilter || undefined })
-      .then(({ data }) => setIncidents(data as Incident[]))
-      .catch(() => setError('Failed to load incidents'))
-      .finally(() => setLoading(false))
+    let active = true
+    const fetchIncidents = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const { data } = await incidentApi.list(selectedService, { status: statusFilter || undefined })
+        if (active) setIncidents(data as Incident[])
+      } catch {
+        if (active) setError('Failed to load incidents')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    fetchIncidents()
+    return () => { active = false }
   }, [selectedService, statusFilter])
 
   const handleUpdate = (updated: Incident) => {
@@ -333,6 +351,7 @@ export function IncidentsPage() {
 
       {selectedIncident && (
         <IncidentDetailDrawer
+          key={selectedIncident.id}
           incident={selectedIncident}
           onClose={() => setSelectedIncident(null)}
           onUpdate={handleUpdate}

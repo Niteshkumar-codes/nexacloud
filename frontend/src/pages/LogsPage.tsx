@@ -30,20 +30,37 @@ export function LogsPage() {
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    orgApi.list().then(async ({ data: orgs }) => {
-      if (orgs.length === 0) return
-      const { data: svcs } = await orgApi.listServices(orgs[0].id)
-      setServices(svcs)
-      if (svcs.length > 0) setSelectedService(svcs[0].id)
-    })
+    let active = true
+    const init = async () => {
+      try {
+        const { data: orgs } = await orgApi.list()
+        if (!active || orgs.length === 0) return
+        const { data: svcs } = await orgApi.listServices(orgs[0].id)
+        if (!active) return
+        setServices(svcs)
+        if (svcs.length > 0) setSelectedService(svcs[0].id)
+      } catch {
+        // handled cleanly
+      }
+    }
+    init()
+    return () => { active = false }
   }, [])
 
   useEffect(() => {
     if (!selectedService) return
-    setLoading(true)
-    logApi.list(selectedService, { level: level || undefined, page, page_size: 50 })
-      .then(({ data }) => setLogs(data))
-      .finally(() => setLoading(false))
+    let active = true
+    const fetchLogs = async () => {
+      setLoading(true)
+      try {
+        const { data } = await logApi.list(selectedService, { level: level || undefined, page, page_size: 50 })
+        if (active) setLogs(data)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    fetchLogs()
+    return () => { active = false }
   }, [selectedService, level, page])
 
   return (

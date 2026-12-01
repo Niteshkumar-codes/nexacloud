@@ -3,6 +3,7 @@
  * Base URL is proxied via vite.config.ts in development.
  */
 import axios from 'axios'
+import { useAuthStore } from '@/store/authStore'
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -16,12 +17,17 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+const AUTH_SKIP_REFRESH = ['/auth/login', '/auth/register', '/auth/refresh']
+
 // ── Auto-refresh on 401 ───────────────────────────────────────────────────────
 api.interceptors.response.use(
   (res) => res,
   async (err) => {
     const original = err.config
-    if (err.response?.status === 401 && !original._retry) {
+    const reqUrl: string = original?.url ?? ''
+    const isAuthEndpoint = AUTH_SKIP_REFRESH.some((path) => reqUrl.includes(path))
+
+    if (err.response?.status === 401 && !original?._retry && !isAuthEndpoint) {
       original._retry = true
       const refreshToken = localStorage.getItem('refresh_token')
       if (refreshToken) {
@@ -29,15 +35,15 @@ api.interceptors.response.use(
           const { data } = await axios.post('/api/v1/auth/refresh', {
             refresh_token: refreshToken,
           })
-          localStorage.setItem('access_token', data.access_token)
-          localStorage.setItem('refresh_token', data.refresh_token)
+          useAuthStore.getState().setTokens(data.access_token, data.refresh_token)
           original.headers.Authorization = `Bearer ${data.access_token}`
           return api(original)
         } catch {
-          localStorage.clear()
+          useAuthStore.getState().logout()
           window.location.href = '/login'
         }
       } else {
+        useAuthStore.getState().logout()
         window.location.href = '/login'
       }
     }
