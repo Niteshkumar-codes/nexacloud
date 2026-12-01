@@ -17,6 +17,7 @@ import asyncio
 import logging
 import os
 import signal
+import time
 import uuid
 from typing import Optional
 
@@ -24,7 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 from app.core.incident_classifier import build_fingerprint, classify_level
-from app.core.redis_client import get_redis_pool
+from app.core.outbox import relay_pending_outbox_events
+from app.core.redis_client import close_redis_pool, get_redis_pool
 from app.repositories.incident_repository import get_or_create_incident, mark_log_processed
 
 logger = logging.getLogger(__name__)
@@ -37,21 +39,20 @@ BATCH_SIZE = 10          # messages read per XREADGROUP call
 BLOCK_MS = 2000          # block wait if stream is empty
 CLAIM_IDLE_MS = 30_000   # reclaim pending messages idle > 30 s
 MAX_RETRIES = 3          # dead-letter after this many failures
+OUTBOX_POLL_INTERVAL_S = 2.0
 
 
 class LogStreamWorker:
-    """Consumes log events from Redis Stream, classifies them, creates incidents."""
+    """Consumes log events from Redis Stream, relays outbox events, creates incidents."""
 
     def __init__(self, worker_id: str):
         self.worker_id = worker_id
         self._running = False
-        self._db_engine = create_async_engine(
-            settings.DATABASE_URL,
-            echo=False,
-            pool_pre_ping=True,
-            pool_size=3,
-            max_overflow=5,
-        )
+        self._last_outbox_poll = 0.0
+        _engine_kwargs: dict = {"echo": False, "pool_pre_ping": True}
+        if not settings.DATABASE_URL.startswith("sqlite"):
+            _engine_kwargs.update({"pool_size": 3, "max_overflow": 5})
+        self._db_engine = create_async_engine(settings.DATABASE_URL, **_engine_kwargs)
         self._session_factory = async_sessionmaker(
             bind=self._db_engine,
             class_=AsyncSession,
@@ -65,6 +66,7 @@ class LogStreamWorker:
     async def start(self) -> None:
         self._running = True
         await self._ensure_consumer_group()
+        await self._relay_outbox_if_due(force=True)
         logger.info("Worker %s started — consuming from %s", self.worker_id, STREAM_KEY)
         await self._run_loop()
 
@@ -75,13 +77,32 @@ class LogStreamWorker:
     async def _run_loop(self) -> None:
         while self._running:
             try:
-                # 1. Reclaim abandoned pending messages from other workers
+                # 1. Relay any pending outbox events (e.g. if Redis was temporarily down)
+                await self._relay_outbox_if_due()
+                # 2. Reclaim abandoned pending messages from other workers
                 await self._reclaim_pending()
-                # 2. Read new messages
+                # 3. Read new messages
                 await self._process_new_messages()
+            except asyncio.CancelledError:
+                self._running = False
+                break
             except Exception as exc:
                 logger.error("Worker %s loop error: %s", self.worker_id, exc, exc_info=True)
                 await asyncio.sleep(5)
+
+    async def _relay_outbox_if_due(self, force: bool = False) -> int:
+        now = time.monotonic()
+        if not force and (now - self._last_outbox_poll) < OUTBOX_POLL_INTERVAL_S:
+            return 0
+        self._last_outbox_poll = now
+        try:
+            count = await relay_pending_outbox_events(self._session_factory)
+            if count:
+                logger.info("Worker %s relayed %d pending outbox events", self.worker_id, count)
+            return count
+        except Exception as exc:
+            logger.warning("Worker %s outbox relay error: %s", self.worker_id, exc)
+            return 0
 
     # ── Consumer group setup ───────────────────────────────────────────────────
 
@@ -198,8 +219,11 @@ class LogStreamWorker:
 
         async with self._session_factory() as db:
             async with db.begin():
-                # Mark log event as processed (idempotent)
-                await mark_log_processed(db, log_event_id)
+                # Mark log event as processed (idempotent — skip if already processed)
+                should_process = await mark_log_processed(db, log_event_id)
+                if not should_process:
+                    logger.debug("Skipping already-processed log_event_id=%s", log_event_id)
+                    return
 
                 if should_create_incident:
                     fingerprint = build_fingerprint(service_id, message)
@@ -242,6 +266,7 @@ class LogStreamWorker:
             logger.error("Failed to dead-letter message %s: %s", msg_id, exc)
 
     async def close(self) -> None:
+        await close_redis_pool()
         await self._db_engine.dispose()
 
 
